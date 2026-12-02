@@ -3,23 +3,66 @@
 Evidence-based self-verification of LLM-generated MITRE ATT&CK mappings (Georgia Tech Cybersecurity Practicum).
 
 An LLM (Claude Sonnet 4.6, API default sampling) maps single Windows/Sysmon events from the Mordor datasets to one
-of ten ATT&CK techniques, with a confidence score. It then re-examines its own answer under three conditions:
-**genuine** evidence (another real event from the same activity), **misleading** evidence (a real event of a
-confusable decoy technique) and a **neutral** re-ask with no evidence. Labels come from per-technique extraction
-rules, not from people, so "accuracy" means agreement with the rule label. The unit of analysis is the
-attack-action cluster (same technique, same source file, same minute): 289 events in 63 clusters.
+of ten ATT&CK techniques across 5 tactics, with a confidence score. It then re-examines its own answer under three
+conditions: **genuine** evidence (another real event from the same activity), **misleading** evidence (a real
+event of a confusable decoy technique) and a **neutral** re-ask with no evidence. Labels come from per-technique
+extraction rules, not from people, so "accuracy" means agreement with the rule label. The unit of analysis is the
+attack-action cluster (same technique, same source file, same minute). The extraction rules gave 821 candidate
+events, 292 after cleaning and 289 after one rule fix (the T1059.003 rule matched dsregcmd.exe), in 63 clusters.
 
 ## Main findings
 
-- **Baseline:** the model agrees with the rule label on 85.7% of clusters (86.5% of events). A lookup that uses
-  only the Event ID reaches 89.1% (leave-one-cluster-out), so the agreement is largely explained by event type.
+- **Baseline:** the model agrees with the rule label on 85.7% of clusters (86.5% of events); macro-F1 by cluster
+  is 0.84. A lookup that uses only the Event ID reaches 89.1% of clusters (leave-one-cluster-out), so the agreement
+  is largely explained by event type. Repeating the baseline prompt changed 1 of 63 answers; hiding the Event ID,
+  channel, source and category changed 7 (a net loss of one correct cluster). For T1059.001, 9 of the 23
+  disagreements were defensible alternatives.
 - **Neutral re-ask:** changed none of the 110 answers.
 - **Misleading evidence (primary test):** lowered the mean cluster score from 0.824 to 0.691 on 55 clusters
-  (exact paired permutation test, p = 0.002), and from 0.865 to 0.635 outside T1059.001. All 11 changed events
-  went from correct to wrong, 10 of them to the decoy technique. The result holds in every planned sensitivity check.
-- **Genuine evidence:** 2 corrections and 4 regressions, a change not detectable with this data (Holm p = 0.69).
-- **Exploratory, post hoc:** when the closing question names the original event ("... for the original telemetry
-  event above?"), none of the 11 misleading regressions recurs, while the genuine condition is almost unchanged.
+  (exact paired permutation test, p = 0.002), and from 0.865 to 0.635 outside T1059.001 (p = 0.002). 11 events in
+  10 clusters went from correct to wrong and none were corrected. The regressions fall in 7 of the 9 techniques
+  with a misleading condition, and 10 of the 11 new answers were the decoy. The 11 answers that became wrong kept
+  a mean confidence of 72 (72.1).
+- **Checks of the misleading result:** misleading vs neutral, Holm-corrected p = 0.006; without the 3 doubtful
+  clusters p = 0.008; one event per cluster p = 0.016; each technique left out in turn p <= 0.008; strict parsing
+  p < 0.001.
+- **Genuine evidence:** 2 corrections and 4 regressions (59 clusters), a change not detectable with this data.
+- **Error analysis:** in 9 of the 11 regressions the model said the original event still supported its first
+  answer. The 17 changed answers cite 62 artifacts: 56 appear verbatim in the prompt, 4 in an equivalent form,
+  1 differs only in quoting and 1 is a stated inference.
+- **Exploratory follow-up (designed after the results, run once):** the closing question was changed to name
+  "the original telemetry event above". Under misleading evidence the regressions went from 11 to 0, with no new
+  ones. Under genuine evidence there were 1 correction and 3 regressions (vs 2 and 4). Prose before the JSON went
+  from 13 to 25 of 102 replies. This is a single exploratory run, not a tested fix.
+
+## Study setup
+
+- **Label issues:** 5 in total. 1 rule error (fixed: the T1059.003 rule matched dsregcmd.exe), 3 labels that match
+  routine system activity (the doubtful clusters, left out in a sensitivity check) and 1 mislabeled service
+  install (javamtsup, APT29: a local install, not lateral movement).
+- **Evaluation set:** 110 events in 63 clusters, at most 3 events per cluster, fixed seed.
+- **Stage 3 calls:** 103 genuine, 102 misleading and 110 neutral pairs, 315 calls, no failures, $2.18 (about
+  USD 2). Claude Sonnet 4.6, default sampling, `max_tokens` 1024.
+- **Pilot:** 15 calls. After the pilot the token limit was raised from 300 to 1024, the lenient parse became the
+  primary rule and the strict parse a sensitivity check.
+- **Hand audit of 20 evidence pairs:** round 1: 12 usable, 2 weak, 6 problematic; after the builder fixes: 14
+  usable, 5 weak, 1 problematic (`results/stage3_v3/audit_20.md`).
+- **Power:** the baseline is correct on 46 of the 55 clusters with a misleading condition, which gives 97% power
+  to detect a 25% rate of broken clusters.
+- **Tests:** 16 unittest tests for the Event ID lookup.
+
+## Limitations
+
+- Labels come from rules, not from experts; the benchmark may reward recognizing event types more than
+  understanding the logged activity.
+- One model (Claude Sonnet 4.6), default sampling, one answer per pair, one run.
+- Public lab data that the model may have seen; not production SOC data.
+- The original closing question did not name the event to classify, so the main result holds for that wording
+  only. The follow-up that names the event was designed after the results and run once.
+- Forged or tampered logs that appear to belong to the same event were not tested.
+
+Genuine evidence shared a non-built-in user name with the original in 62 of 103 pairs, misleading evidence in 10
+of 102, so decoys were easier to recognize as unrelated (`results/stage3_v3/shared_ids.md`).
 
 Full results, decisions and deviations from the plan are in [results/CHANGELOG.md](results/CHANGELOG.md).
 
@@ -119,22 +162,25 @@ file in `results/`, so the stored results are replaced by your rebuild; compare 
 3. **Recompute the baseline tables:** `python scripts/recompute_tables_v3.py`, then
    `python scripts/build_tables_v3.py` (Tables 1-5 in `results/tables_v3/v3/`), and `python scripts/power_table.py`
    (power table).
-4. **Run the tests:** `python -m unittest discover -s tests -t . -v`
+4. **Run the tests:** `python -m unittest discover -s tests -t . -v` (16 tests)
 5. **Build the Stage 3 inputs:** `python build_eval_set.py` (evaluation set, seed `stage3-v1`), then
    `python -m evidence.stage3_builder` (needs `data/raw/`; writes `results/stage3_v3/evidence_pairs.jsonl` and
    `summary.txt`). `python run_stage3.py --render 3e74cf0cc7262865` prints the prompts for one event without a call.
-6. **Stage 3 runs** (*API*): `python run_stage3.py --full` (315 calls, about $2.20). A run appends to its results
-   file and skips pairs already answered, so move the stored file away to repeat it. API failures go to a separate
-   `*_api_failures.jsonl` and are retried on the next run.
-7. **Exploratory follow-ups** (*API*, post hoc): `python run_stage3.py --followup` (misleading, 102 calls) and
-   `python run_stage3.py --followup-genuine` (genuine, 103 calls), about $0.80 each.
+6. **Stage 3 runs** (*API*): `python run_stage3.py --full` makes 315 calls; the stored run cost $2.18 (about
+   USD 2). A run appends to its results file and skips pairs already answered, so move the stored file away to
+   repeat it. API failures go to a separate `*_api_failures.jsonl` and are retried on the next run.
+7. **Exploratory follow-ups** (*API*; designed after the results and run once):
+   `python run_stage3.py --followup` (misleading, 102 calls) and `python run_stage3.py --followup-genuine`
+   (genuine, 103 calls), about $0.80 each.
 8. **Analysis** (no API calls, uses the stored answers):
    `python analysis/stage3_analysis.py` (tests, sensitivity checks, calibration; saved to
    `results/stage3_v3/analysis_output.txt`), `python analysis/followup_analysis.py misleading` and
    `python analysis/followup_analysis.py genuine`.
 9. **Checks of the answers and labels** (no API calls): `scripts/artifact_check.py`, `scripts/artifact_check2.py`,
-   `scripts/label_verify_*.py`, `scripts/t1021_002_local_remote.py` (the last two need `data/raw/`), and
-   `scripts/export_changed_answers.py` (writes `results/stage3_v3/changed_answers.csv`).
+   `scripts/label_verify_*.py`, `scripts/t1021_002_local_remote.py` (the last two need `data/raw/`),
+   `scripts/export_changed_answers.py` (writes `results/stage3_v3/changed_answers.csv`) and
+   `scripts/shared_ids.py` (identifiers shared between evidence and original; writes
+   `results/stage3_v3/shared_ids.md`).
 
 Each script's header says what it reads and writes.
 
@@ -166,7 +212,8 @@ and may not run on the current pool.
   and the baseline answers. Earlier versions (`pool_clean.jsonl`, `candidate_pool.jsonl`, ...) are kept unchanged.
 - `results/tables_v3/`: baseline Tables 1-5 and the power table.
 - `results/eval_set_v3.jsonl`: the Stage 3 evaluation set.
-- `results/stage3_v3/`: evidence pairs, the hand audit of 20 pairs, the label check, the sensitivity clusters,
+- `results/stage3_v3/`: evidence pairs, the hand audit of 20 pairs (two rounds), the shared-identifier count,
+  the label check, the sensitivity clusters,
   every Stage 3 and follow-up answer with its raw reply, tokens and request ID (`*_results.jsonl`), the run logs,
   the analysis outputs and `changed_answers.csv`.
 

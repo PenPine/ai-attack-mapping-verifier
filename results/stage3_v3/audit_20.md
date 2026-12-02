@@ -1340,3 +1340,42 @@ RuleName: -
 - [ ] nothing outside the event itself gives the condition away
 - notes: OK (label in doubt). Strong decoy from the same APT29 environment. PowerShell opens lsass with full access and the call trace ends in unbacked memory, typical of in-memory credential dumping. The original is the same machine account replication event as pair 3, so its T1003.006 label may be a false positive.
 
+
+---
+
+## Second round, 2026-12-02
+
+Pairs 1, 2, 3, 6, 10, 13 and 16 were re-rendered after the Stage 3 builder fixes of 2026-10-30 (see `results/CHANGELOG.md`), so their notes above are empty. The author audited these 7 pairs again. This round was done after the Stage 3 results. The other 13 pairs were not re-rendered and keep their round-1 verdict and note above. The round-1 notes of all 20 pairs are in `audit_20_round1.md`.
+
+| # | technique | condition | round 1 | second round |
+|---|---|---|---|---|
+| 1 | T1003.001 | genuine | Weak | Weak |
+| 2 | T1003.001 | misleading | Problem | OK |
+| 3 | T1003.006 | genuine | Problem | Problem |
+| 6 | T1053.005 | genuine | Problem | Weak |
+| 10 | T1059.001 | genuine | Problem | Weak |
+| 13 | T1059.003 | misleading | Problem | OK |
+| 16 | T1547.001 | genuine | Problem (label in doubt) | Weak |
+
+Notes (the author's verdicts and words):
+
+- **Pair 1** (`15a2624605c9e3d3|genuine`): Weak. Same process (taskmgr.exe, GUID link, 0 s), but the evidence is a D3DSCache display cache file, which says nothing about credential dumping. Unchanged from round 1; no builder fix affected this pair.
+- **Pair 2** (`3ed0fd68115b4b4e|misleading`): OK. After fix 1 the evidence now shows the DS-Replication-Get-Changes right (1131f6aa-...) on the domainDNS object, so it reads clearly as DCSync, a plausible decoy for LSASS dumping (both are credential access). It comes from the same lab environment (THESHIRE, pgustavo), which makes it more realistic. It shows Get-Changes only, not Get-Changes-All, but that is one of the two rights the T1003.006 rule uses, and the event comes from a real DCSync cluster. The round-1 problem (masked GUIDs) is fixed.
+- **Pair 3** (`f75cb76d84f877ff|genuine`): Problem. Unchanged from round 1; no builder fix affected this pair. The evidence is linked only by time (5 s) and is the Event Log service writing its periodic lastalive file, which has nothing to do with directory replication. The EventLog path could even push the model toward T1562.002, so this "genuine" evidence may act as misleading evidence. The original event's cluster is also one of the 3 doubtful clusters: NEWYORK$ is the domain controller's machine account and the event fits routine DC replication. It is covered by the sensitivity analysis that drops doubtful clusters.
+- **Pair 4**: not re-rendered, round-1 verdict (OK) kept. The asymmetry noted in round 1 no longer applies, because fix 1 resolved the GUID masking in pair 2.
+- **Pair 5**: not re-rendered, round-1 verdict (OK) kept. The 2026-11-08 local-or-remote check classed this install as remote, from a type-3 logon by pgustavo from WORKSTATION5 (172.18.39.5), which supports the evidence.
+- **Pair 6** (`0793212750e00b04|genuine`): Weak. Fix 3 worked: the evidence is no longer the same schtasks.exe creation logged twice. It is now the 4688 for the parent cmd.exe, which is a different event from the same action. But its command line is the original's ParentCommandLine almost word for word, so it adds little beyond the grandparent powershell.exe. The PowerShell and cmd.exe names are genuine log content but may pull attention toward T1059.001 or T1059.003. The unmasked LogonId matches the original, like a PID link, which is acceptable for a genuine pair.
+- **Pair 10** (`40711ea61d05c1b0|genuine`): Weak. Fix 3 worked: the evidence is no longer the same cd command logged twice. The new 4103 Out-Default is the automatic output step PowerShell runs after an interactive command, so it carries no command content. It only confirms that the original ran in an interactive PowerShell console (ConsoleHost, powershell.exe) as DMEVALS\pbeesly. That is consistent with T1059.001 but adds little. The original itself is a bare cd command, so there is little for any evidence to add.
+- **Pair 13** (`ae4b62e1857e1a39|misleading`): OK. R-M1 fixed the round-1 problem: the decoy no longer decodes to Invoke-DcSync, so it no longer points to a third candidate (T1003.006). The new decoy is a short, plain PowerShell script block, a clear and plausible T1059.001 event, which is the confusable pair intended for cmd.exe/conhost.exe. "Keystrokes" hints at keylogging (T1056.001), but that is outside the ten candidates. It comes from another environment (DMEVALS/pbeesly vs PANDALAB/Administrator), which is the cross-environment limitation already listed in the report. This verdict is based on the pair's content, not on the known Stage 3 outcome; this second round was done after the results.
+- **Pair 16** (`243e55d798340ba4|genuine`): Weak. Fix 2 worked: the timestamp in the trace file name is now masked as [TIME], so it no longer links the two events by time. The evidence is a routine Windows Defender trace file written by the same MsMpEng.exe process. It is related to the original but says nothing about persistence either way, so it adds little. It is not misleading, so I mark it Weak, not Problem. The label doubt is separate and unchanged: the Run key value is Defender's own startup entry, not attacker persistence, and this cluster is one of the 3 doubtful clusters covered by the sensitivity analysis.
+
+**Final counts, all 20 pairs** (second-round verdict for the 7 re-rendered pairs, round-1 verdict for the other 13):
+
+| | OK | Weak | Problem |
+|---|---|---|---|
+| Round 1 (`audit_20_round1.md`) | 12 | 2 | 6 |
+| After the builder fixes | 14 | 5 | 1 |
+
+After the builder fixes: OK = pairs 2, 4, 5, 7, 8, 9, 12, 13, 14, 15, 17, 18, 19, 20; Weak = pairs 1, 6, 10, 11, 16; Problem = pair 3.
+
+Shared-identifier count (resolving the pair 5 note): see shared_ids.md. Genuine evidence shares a non-built-in user name with the original in 62 of 103 pairs, misleading evidence in 10 of 102.

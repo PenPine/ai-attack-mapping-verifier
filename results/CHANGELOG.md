@@ -679,3 +679,35 @@ cluster, same channel, link type, Event IDs, strict parse valid, stop reason, re
   compared; yes 3, no 3, unknown 5), adopted by the author.
 The artifact check of these answers is in `scripts/artifact_check.py` and `scripts/artifact_check2.py`
 (2026-11-01 entry above).
+
+### Documentation aligned with the final report, 2026-12-02
+`README.md` and this file now use the numbers and wording of the CS 6727 final report. No data, result, prompt or
+analysis file was changed. The only additions are the second-round audit section in `stage3_v3/audit_20.md`,
+`scripts/shared_ids.py` and its output `stage3_v3/shared_ids.md`.
+- **Candidate pool.** Earlier progress reports and the presentation gave 846 candidate events from the first
+  extraction. The final report uses 821, which the stored PR4 files reproduce: 292 kept (`pool_clean.jsonl`) and
+  529 excluded (`excluded.jsonl`). After the T1059.003 rule fix the current code extracts 816 candidates, 289 kept
+  and 527 excluded (`python scripts/verify_rebuild_v3.py`, 2026-12-01).
+- **Hand audit, second round (2026-12-02).** The author audited again the 7 pairs re-rendered after the builder
+  fixes (1, 2, 3, 6, 10, 13, 16), after the Stage 3 results. The verdicts and notes are in a "Second round" section
+  at the end of `stage3_v3/audit_20.md`; nothing above that section changed. All 20 pairs: round 1 12 OK, 2 Weak,
+  6 Problem (`audit_20_round1.md`); after the builder fixes 14 OK, 5 Weak, 1 Problem (pair 3). The report calls
+  these usable, weak and problematic.
+- **Shared-identifier count (2026-12-02)**, resolving the "to be counted after the audit" note of pair 5:
+  `scripts/shared_ids.py` (read-only, no API calls) writes `stage3_v3/shared_ids.md`. Genuine evidence shares a
+  non-built-in user name with the original in 62 of 103 pairs (60.2%), misleading evidence in 10 of 102 (9.8%).
+  User SID 41 vs 0, LogonId 8 vs 0, IP address and host name 0 vs 0. All 10 misleading matches are `pgustavo`
+  with a different SID (another THESHIRE lab domain).
+- **Report numbers computed from the stored answers** (`stage3_v3/stage3_results.jsonl`, no API calls):
+  - Prose before the JSON in misleading replies: 13 of 102 in the Stage 3 run, 25 of 102 in the follow-up. Of
+    the 14 Stage 3 replies that fail the strict parse (13.7%, above), 13 put prose before a valid JSON object and
+    1 is a malformed JSON object (`edfd71c1fc0e6d92`, `"confidence": 85"`). All 25 follow-up strict failures put
+    prose before the JSON.
+  - The 11 answers that became wrong under misleading evidence kept a mean confidence of 72 (72.1).
+  - Power: the report cites the misleading rows of `tables_v3/v3/power_table.md`: correct on 46 of the 55
+    clusters with a misleading condition, 97% (97.2%) power for a 25% break rate.
+- **README.** The main findings use the report numbers. New sections "Study setup" and "Limitations". The
+  follow-up is described as exploratory, designed after the results and run once. The cost of the full run is
+  given as $2.18 (about USD 2). The genuine-vs-baseline Holm p (0.69) is no longer in the summary, because the
+  report states only that the change is not detectable; it is still in `stage3_v3/analysis_output.txt`.
+- Tests: 16 OK.
